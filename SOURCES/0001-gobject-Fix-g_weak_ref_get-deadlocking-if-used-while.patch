@@ -1,0 +1,56 @@
+From 23df13b4e11cc21eb90dfe7cd2451c27722dc8de Mon Sep 17 00:00:00 2001
+From: msizanoen <msizanoen@qtmlabs.xyz>
+Date: Thu, 5 Oct 2023 20:58:45 +0700
+Subject: [PATCH] gobject: Fix g_weak_ref_get deadlocking if used while GC is
+ running
+
+GObject's weak reference implementation have its own global lock which
+may result in deadlocking if e.g. another thread calls g_weak_ref_get on
+a JS-held object while another thread is inside
+ObjectInstance::disassociate_js_gobject() which eventually leads to the
+toggle queue being locked by
+ObjectInstance::wrapped_gobj_toggle_notify() while also holding
+weak_locations_lock.
+
+Thread 1                                                 | Thread 2
+---------------------------------------------------------|--------------------------------------------------------
+ ObjectInstance::disassociate_js_gobject()               |
+  ToggleQueue::get_default()                             |
+   ToggleQueue::lock()                                   |
+                                                         | g_weak_ref_get()
+                                                         |  g_rw_lock_reader_lock(weak_locations_lock)
+                                                         |  g_object_ref()
+                                                         |   ObjectInstance::wrapped_gobj_toggle_notify()
+                                                         |    ToggleQueue::get_default()
+                                                         |     ToggleQueue::lock()
+                                                         |      (waits for thread 1 to release toggle queue lock)
+   g_object_weak_unref()                                 |
+    g_rw_lock_writer_lock(weak_locations_lock)           |
+     (waits for thread 2 to release weak_locations_lock) |
+
+Fix this by releasing the toggle queue lock before calling
+g_object_weak_unref.
+
+Fixes #558
+---
+ gi/object.cpp | 4 ++--
+ 1 file changed, 2 insertions(+), 2 deletions(-)
+
+diff --git a/gi/object.cpp b/gi/object.cpp
+index ea22cfd1..37b21eb9 100644
+--- a/gi/object.cpp
++++ b/gi/object.cpp
+@@ -1590,8 +1590,8 @@ ObjectInstance::disassociate_js_gobject(void)
+ {
+     bool had_toggle_down, had_toggle_up;
+ 
+-    auto locked_queue = ToggleQueue::get_default();
+-    std::tie(had_toggle_down, had_toggle_up) = locked_queue->cancel(this);
++    std::tie(had_toggle_down, had_toggle_up) =
++        ToggleQueue::get_default()->cancel(this);
+     if (had_toggle_up && !had_toggle_down) {
+         g_error(
+             "JS object wrapper for GObject %p (%s) is being released while "
+-- 
+2.55.0
+

@@ -21,7 +21,7 @@
 
 Name:           gjs
 Version:        1.68.6
-Release:        5%{?dist}
+Release:        6%{?dist}.1
 Summary:        Javascript Bindings for GNOME
 
 # The following files contain code from Mozilla which
@@ -61,6 +61,9 @@ Patch17:        definitions_for_user_vfp.patch
 Patch18:        spidermonkey_style_check_disable_s390x.patch
 Patch19:        0001-Skip-failing-tests-on-ppc64-and-s390x.patch
 
+# rust target translation
+Patch20:        rust-configure.patch
+
 # Fix for https://bugzilla.mozilla.org/show_bug.cgi?id=1644600 ( SharedArrayRawBufferRefs is not exported )
 # https://github.com/0ad/0ad/blob/83e81362d850cc6f2b3b598255b873b6d04d5809/libraries/source/spidermonkey/FixSharedArray.diff
 Patch30:        FixSharedArray.diff
@@ -74,6 +77,7 @@ Patch32:        0003-D94538-autoconf2.diff
 
 Patch40:        0001-gobject-Guard-against-null-JS-wrapper-in-set-get-pro.patch
 Patch41:        0001-function-Always-initialize-callback-return-value.patch
+Patch42:        0001-gobject-Fix-g_weak_ref_get-deadlocking-if-used-while.patch
 
 BuildRequires:  cairo-gobject-devel
 BuildRequires:  dbus-daemon
@@ -177,6 +181,9 @@ pushd firefox-%{mozjs_version}
 # Fixes for ppc64 and s390x, there is no need to keep it in ifarch here since mozilla tests support ifarch conditions
 %patch19 -p1
 
+# Fix rust target
+%patch20 -p1
+
 # Export SharedArrayRawBufferRefs
 %patch30 -p1
 
@@ -191,6 +198,7 @@ popd
 
 %patch40 -p1
 %patch41 -p1
+%patch42 -p1
 
 %build
 %if 0%{?bundled_mozjs}
@@ -305,6 +313,14 @@ popd
 %{_datadir}/installed-tests/
 
 %changelog
+* Thu Nov 12 2026 Florian Müllner <fmuellner@redhat.com> - 1.68.6-6.1
+- Force rebuild
+  Related: RHEL-289955
+
+* Wed Sep 16 2026 Florian Müllner <fmuellner@redhat.com> - 1.68.6-6
+- Fix deadlock during GC
+  Resolves: RHEL-289955
+
 * Tue Jul 01 2026 Tomas Pelka <tpelka@redhat.com> - 1.68.6-5
 - Disable meson test suite at build time (enable_tests=0); covered by QE gating
   Resolves: RHEL-183553

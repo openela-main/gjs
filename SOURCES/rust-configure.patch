@@ -1,0 +1,73 @@
+--- firefox-78.10.0/build/moz.configure/rust.configure	2021-04-12 20:13:40.000000000 +0200
++++ firefox-78.10.0.new/build/moz.configure/rust.configure	2026-09-25 21:55:47.723698489 +0200
+@@ -257,6 +257,10 @@
+             elif not candidates:
+                 return None
+ 
++            # config.guess uses the "pc" vendor for x86/x86_64 where rust uses its
++            # generic "unknown" vendor; normalize so we correlate on the right one.
++            vendor = "unknown" if host_or_target.vendor == "pc" else host_or_target.vendor
++
+             # We have multiple candidates. There are two cases where we can try to
+             # narrow further down using extra information from the build system.
+             # - For windows targets, correlate with the C compiler type
+@@ -314,10 +318,19 @@
+                 else:
+                     suffix = ''
+                 for p in prefixes:
+-                    for c in candidates:
+-                        if c.rust_target.startswith('{}-'.format(p)) and \
+-                                c.rust_target.endswith(suffix):
+-                            return c.rust_target
++                    matches = [
++                        c
++                        for c in candidates
++                        if c.rust_target.startswith("{}-".format(p))
++                        and c.rust_target.endswith(suffix)
++                    ]
++                    if not matches:
++                        continue
++                    # As below, correlate on the (normalized) vendor.
++                    for c in matches:
++                        if c.target.vendor == vendor:
++                         return c.rust_target
++                    return matches[0].rust_target
+ 
+             # See if we can narrow down on the exact alias
+             narrowed = [c for c in candidates if c.target.alias == host_or_target.alias]
+@@ -333,6 +346,15 @@
+             elif narrowed:
+                 candidates = narrowed
+ 
++            # Correlate on the (normalized) vendor, so vendor-specific targets (e.g.
++            # the *-oe-linux-gnu targets added in rust 1.98) don't shadow the
++            # generic ones for aliases whose vendor doesn't match a rust target.
++            narrowed = [c for c in candidates if c.target.vendor == vendor]
++            if len(narrowed) == 1:
++                return narrowed[0].rust_target
++            elif narrowed:
++                candidates = narrowed
++
+             # See if we can narrow down with the raw OS and raw CPU
+             narrowed = [
+                 c for c in candidates
+@@ -341,12 +363,19 @@
+             ]
+             if len(narrowed) == 1:
+                 return narrowed[0].rust_target
++            elif narrowed:
++                candidates = narrowed
+ 
+             # Finally, see if the vendor can be used to disambiguate.
+             narrowed = [
+                 c for c in candidates
+                 if c.target.vendor == host_or_target.vendor
+             ]
++            if len(narrowed) == 0:
++                narrowed = [
++                    c for c in candidates
++                    if c.target.vendor == "unknown"
++                ]
+             if len(narrowed) == 1:
+                 return narrowed[0].rust_target
+ 
